@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<!-- VERSION 2026-12-04 v5: touches F/J, 4 mots x 9 niveaux (36 sons), calibration + 4 sessions (180 essais), VR12 (10-14) questions de contrôle -->
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Perception des voix</title>
+
+  <!-- jsPsych core + plugins. "@8" / "@2" = latest release of that major version.
+       Une fois le pilote validé, fixez les versions exactes (ex. jspsych@8.4.0)
+       pour que l'expérience ne change pas en cours d'étude. -->
+  <script src="https://unpkg.com/jspsych@8"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-preload@2"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-html-keyboard-response@2"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-audio-keyboard-response@2"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-survey-html-form@2"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-survey-text@2"></script>
+  <script src="https://unpkg.com/@jspsych/extension-pipe@0.2.0"></script>
+  <link rel="stylesheet" href="https://unpkg.com/jspsych@8/css/jspsych.css">
+
+  <style>
+    .info-form { text-align: left; max-width: 480px; margin: 0 auto; }
+    .info-form .field { margin: 1.4em 0; }
+    .info-form label.q { display: block; font-weight: bold; margin-bottom: 0.4em; }
+    .info-form input[type="number"] { width: 6em; font-size: 1em; padding: 0.2em; }
+    .info-form .opt { display: block; margin: 0.2em 0; }
+
+    .text-page { max-width: 680px; margin: 0 auto; text-align: left; line-height: 1.5; }
+    .text-page p { margin: 0 0 1.1em 0; }
+
+    .fix { font-size: 72px; line-height: 1; font-weight: normal; }
+    .fix.gray  { color: #9a9a9a; }
+    .fix.black { color: #000000; }
+
+    .resp { display: flex; justify-content: center; gap: 120px; }
+    .resp .keybox { text-align: center; min-width: 160px; }
+    .resp .key { display: inline-block; font-size: 40px; font-weight: bold; border: 3px solid #000;
+                 border-radius: 10px; padding: 6px 22px; margin-bottom: 14px; }
+    .resp .lab { font-size: 28px; }
+  </style>
+</head>
+<body></body>
+<script>
+// =====================================================================
+// 1. PARAMÈTRES  (à modifier)
+// =====================================================================
+
+// Identifiant d'expérience DataPipe (tableau de bord DataPipe)
+const EXPERIMENT_ID = "ICVoEDS9wpgQ";
+
+// URL de fin d'étude Prolific (Prolific > étude > "Study completion" > "Redirect to URL")
+const PROLIFIC_COMPLETION_URL = "https://app.prolific.com/submissions/complete?cc=XXXXXXX";
+
+// Dossier des fichiers audio, relatif à index.html.
+// "" = les .wav sont à la racine du dépôt, à côté de index.html.
+// ATTENTION : GitHub Pages distingue majuscules et minuscules.
+const STIMULUS_DIR = "";
+
+// Mots : début du nom de fichier (id) et mot prononcé (word, sert à corriger la question de contrôle).
+const WORDS = [
+  { id: "Bientot", word: "bientôt" },
+  { id: "Bonjour", word: "bonjour" },
+  { id: "Bravo",   word: "bravo" },
+  { id: "Merci",   word: "merci" }
+];
+
+// Niveaux de morphing, écrits EXACTEMENT comme dans les noms de fichiers
+// (ex. Bientot_CO_-0.25.wav, Bientot_CO_0.wav, Bientot_CO_1.wav)
+const LEVELS = ["-0.5", "-0.25", "0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"];
+
+// Liste des stimuli : 4 mots x 9 niveaux = 36 sons uniques
+const STIMULI = [];
+WORDS.forEach((w) => {
+  LEVELS.forEach((lvl) => {
+    STIMULI.push({
+      file: `${STIMULUS_DIR}${w.id}_CO_${lvl}.wav`,
+      word: w.word,
+      word_id: w.id,
+      morph_level: parseFloat(lvl)
+    });
+  });
+});
+
+// Phases : 1 calibration + 4 sessions d'expérience, chacune = 1 présentation des 36 sons
+const N_EXPERIMENT_SESSIONS = 4;
+
+// Déroulement d'un essai (ms)
+const FIXATION_MS = 300;          // croix grise
+const RESPONSE_WINDOW_MS = 1500;  // fenêtre de réponse
+const TIMEOUT_MSG_MS = 1500;      // message "Veuillez essayer de répondre plus rapidement"
+const BLANK_AFTER_RESPONSE_MS = 500;
+
+// Si true, la fenêtre de réponse dure TOUJOURS 1500 ms, même si la réponse est donnée plus tôt
+// (intervalle entre essais fixe : 2832-2952 ms avec réponse). Si false (défaut), la fenêtre se
+// ferme à la réponse (intervalle variable, plus court).
+const FIXED_RESPONSE_WINDOW = false;
+
+// Questions de contrôle : ratio variable borné (VR 12, bornes 10 à 14 essais), recalculé dans chaque session
+const VR_MIN = 10;
+const VR_MAX = 14;
+
+const END_REDIRECT_DELAY_MS = 4000;  // durée d'affichage du message de fin avant la redirection
+
+// Touche "Humaine" au début (calibration). true = F pour tous les participants au départ.
+// false = tirage au sort par participant (contrebalance l'association touche-réponse initiale).
+const START_WITH_F_AS_HUMAINE = true;
+
+// Enregistrer l'identifiant Prolific (PROLIFIC_PID) et SESSION_ID dans les données ?
+// false = non (recommandé si la réglementation sur les données personnelles est stricte).
+const SAVE_PROLIFIC_ID = false;
+
+// =====================================================================
+// 2. INITIALISATION
+// =====================================================================
+const jsPsych = initJsPsych({
+  // L'extension DataPipe enregistre les données automatiquement à la fin de l'expérience.
+  // Elle termine l'envoi AVANT on_finish ci-dessous.
+  extensions: [
+    {
+      type: jsPsychExtensionPipe,
+      params: {
+        experiment_id: EXPERIMENT_ID,
+        filename: () => `${subject_id}.csv`
+      }
+    }
+  ],
+  on_finish: () => {
+    // Exécuté après l'enregistrement DataPipe : message de fin, puis retour vers Prolific.
+    jsPsych.getDisplayElement().innerHTML =
+      "<p>L'expérience est terminée. Merci d'y avoir participé.</p>";
+    setTimeout(() => { window.location.href = PROLIFIC_COMPLETION_URL; }, END_REDIRECT_DELAY_MS);
+  }
+});
+
+// Identifiant aléatoire du participant : sert de nom de fichier et de colonne subject_id.
+const subject_id = jsPsych.randomization.randomID(10);
+
+// Prolific ajoute automatiquement PROLIFIC_PID, STUDY_ID et SESSION_ID à l'URL de l'étude.
+const prolific_pid = jsPsych.data.getURLVariable("PROLIFIC_PID");
+
+// Ces colonnes sont ajoutées à chaque ligne du fichier de données.
+jsPsych.data.addProperties({
+  subject_id: subject_id,
+  study_id: jsPsych.data.getURLVariable("STUDY_ID") || ""
+});
+if (SAVE_PROLIFIC_ID) {
+  jsPsych.data.addProperties({
+    prolific_pid: prolific_pid || "",
+    session_id: jsPsych.data.getURLVariable("SESSION_ID") || ""
+  });
+}
+
+// Entier aléatoire entre a et b inclus.
+const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+
+// Normalise un mot pour la correction : minuscules, sans accents, tirets/apostrophes/espaces
+// multiples ramenés à un seul espace.
+const normalize = (s) =>
+  (s || "").toString()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[-\u2010\u2011'\u2019\s]+/g, " ")
+    .trim();
+
+// ---------------------------------------------------------------------
+// Association touches-réponses : change à chaque session.
+// Session 0 = calibration. Ensuite on alterne : F/J, J/F, F/J, J/F, F/J...
+// ---------------------------------------------------------------------
+const start_human_key = START_WITH_F_AS_HUMAINE
+  ? "f"
+  : (jsPsych.randomization.sampleBernoulli(0.5) === 1 ? "f" : "j");
+const other_key = (k) => (k === "f" ? "j" : "f");
+const human_key_for_session = (s) => (s % 2 === 0 ? start_human_key : other_key(start_human_key));
+
+// Texte "F = « humaine » - J = « synthétique »" pour une session donnée
+function mappingText(session) {
+  const hk = human_key_for_session(session);
+  const f_label = hk === "f" ? "humaine" : "synthétique";
+  const j_label = hk === "j" ? "humaine" : "synthétique";
+  return `F = «&nbsp;${f_label}&nbsp;» - J = «&nbsp;${j_label}&nbsp;»`;
+}
+
+// Écran de réponse : touche F à gauche, touche J à droite, avec l'étiquette correspondante.
+function responseHTML(session) {
+  const hk = human_key_for_session(session);
+  const lab = (k) => (k === hk ? "Humaine" : "Synthétique");
+  return `
+    <div class="resp">
+      <div class="keybox"><div class="key">F</div><div class="lab">${lab("f")}</div></div>
+      <div class="keybox"><div class="key">J</div><div class="lab">${lab("j")}</div></div>
+    </div>`;
+}
+
+const timeline = [];
+
+// =====================================================================
+// 3. PRÉCHARGEMENT DES SONS
+// =====================================================================
+timeline.push({
+  type: jsPsychPreload,
+  audio: STIMULI.map((s) => s.file),
+  message: "<p>Chargement de l'expérience, veuillez patienter. Cela peut prendre un moment...</p>",
+  show_progress_bar: true,
+  max_load_time: 180000,   // ms
+  error_message: "<p>L'expérience n'a pas pu être chargée. Vérifiez votre connexion et rechargez la page.</p>"
+});
+
+// =====================================================================
+// 4. PAGE 1 : INFORMATIONS SUR LE PARTICIPANT
+// =====================================================================
+timeline.push({
+  type: jsPsychSurveyHtmlForm,
+  preamble: "<h2>Informations sur le participant</h2>",
+  html: `
+    <div class="info-form">
+      <div class="field">
+        <label class="q" for="age">Âge (en années)</label>
+        <input type="number" id="age" name="age" min="18" max="120" step="1" required>
+      </div>
+      <div class="field">
+        <label class="q">Sexe</label>
+        <label class="opt"><input type="radio" name="sex" value="female" required> Femme</label>
+        <label class="opt"><input type="radio" name="sex" value="male"> Homme</label>
+        <label class="opt"><input type="radio" name="sex" value="other_or_not_disclosed"> Autre / ne souhaite pas répondre</label>
+      </div>
+      <div class="field">
+        <label class="q">Le français est-il votre langue maternelle ?</label>
+        <label class="opt"><input type="radio" name="native_french" value="yes" required> Oui</label>
+        <label class="opt"><input type="radio" name="native_french" value="no"> Non</label>
+      </div>
+    </div>`,
+  button_label: "Continuer",
+  data: { task: "participant_info" },
+  on_finish: (data) => {
+    // Les réponses deviennent des colonnes sur chaque ligne du fichier final.
+    jsPsych.data.addProperties({
+      age: parseInt(data.response.age, 10),
+      sex: data.response.sex,
+      native_french: data.response.native_french
+    });
+  }
+});
+
+// =====================================================================
+// 5. PAGE 2 : CONSIGNES  (on continue seulement après F, puis J)
+//    Deux écrans identiques à la suite : le premier attend F, le second attend J.
+// =====================================================================
+const instructions_html = `
+  <div class="text-page">
+    <p>Vous entendrez des mots prononcés par différentes voix. Pour chacune d’entre elles, vous devrez déterminer si la voix semblait humaine ou non.</p>
+    <p>Essayez de rester concentré tout au long de l’expérience. On vous demandera peut-être quel mot vous avez entendu.</p>
+    <p>Fiez-vous à votre première impression et essayez de répondre rapidement.</p>
+    <p>Utilisez les touches F et J de votre clavier pour répondre.</p>
+    <p>La touche à appuyer pour chaque réponse sera indiquée au cours de l'expérience.</p>
+    <p><b>Appuyez sur la touche F, puis sur la touche J pour continuer</b></p>
+  </div>`;
+
+timeline.push({
+  type: jsPsychHtmlKeyboardResponse,
+  stimulus: instructions_html,
+  choices: ["f"],
+  data: { task: "instructions_F" }
+});
+timeline.push({
+  type: jsPsychHtmlKeyboardResponse,
+  stimulus: instructions_html,
+  choices: ["j"],
+  data: { task: "instructions_J" }
+});
+
+// =====================================================================
+// 6. PAGE 3 : DÉBUT DE L'EXPÉRIENCE  (démarrage sur la touche F)
+// =====================================================================
+timeline.push({
+  type: jsPsychHtmlKeyboardResponse,
+  stimulus: `
+    <div class="text-page" style="text-align:center">
+      <p>L'expérience va maintenant commencer.</p>
+      <p>${mappingText(0)}</p>
+      <p>Appuyez sur F pour lancer l'expérience.</p>
+    </div>`,
+  choices: ["f"],
+  data: { task: "start_screen" }
+});
+
+// =====================================================================
+// 7. SESSIONS : calibration (session 0) + 4 sessions d'expérience (sessions 1 à 4)
+// =====================================================================
+
+// Ordre aléatoire des 36 sons, sans que le même fichier soit présenté deux fois de suite
+// (y compris entre la fin d'une session et le début de la suivante).
+function buildSession(prev_last_file) {
+  for (let attempt = 0; attempt < 10000; attempt++) {
+    const seq = jsPsych.randomization.shuffle(STIMULI);
+    let ok = seq[0].file !== prev_last_file;
+    for (let i = 1; ok && i < seq.length; i++) {
+      if (seq[i].file === seq[i - 1].file) ok = false;
+    }
+    if (ok) return seq;
+  }
+  throw new Error("Impossible de construire une séquence sans répétition immédiate.");
+}
+
+// Positions (index d'essai dans la session, base 0) après lesquelles on pose la question de contrôle.
+// Ratio variable borné : nombre d'essais depuis la dernière question tiré entre VR_MIN et VR_MAX.
+function buildControlPositions(n_trials) {
+  const positions = new Set();
+  let idx = -1;
+  while (true) {
+    idx += randInt(VR_MIN, VR_MAX);
+    if (idx >= n_trials) break;
+    positions.add(idx);
+  }
+  return positions;
+}
+
+let responded = false;   // la réponse de l'essai en cours a-t-elle été donnée ?
+let prev_last_file = null;
+let trial_counter = 0;   // numéro d'essai sur toute l'expérience (1 à 180)
+
+const N_SESSIONS = 1 + N_EXPERIMENT_SESSIONS;
+
+for (let session = 0; session < N_SESSIONS; session++) {
+  const phase = session === 0 ? "calibration" : "experiment";
+  const human_key = human_key_for_session(session);
+  const seq = buildSession(prev_last_file);
+  prev_last_file = seq[seq.length - 1].file;
+  const control_after = buildControlPositions(seq.length);
+
+  // Après chaque session (calibration comprise) : message de changement de touches,
+  // affiché avant la session suivante (pas après la dernière).
+  if (session > 0) {
+    timeline.push({
+      type: jsPsychHtmlKeyboardResponse,
+      stimulus: `
+        <div class="text-page" style="text-align:center">
+          <p>Attention&nbsp;: ${mappingText(session)}</p>
+          <p>Appuyez sur F pour lancer l'expérience.</p>
+        </div>`,
+      choices: ["f"],
+      data: { task: "key_switch_screen", session: session, phase: phase, human_key: human_key }
+    });
+  }
+
+  seq.forEach((s, i) => {
+    trial_counter += 1;
+    const common = {
+      phase: phase,
+      session: session,
+      trial_in_session: i + 1,
+      trial_n: trial_counter,
+      stimulus_file: s.file,
+      word: s.word,
+      morph_level: s.morph_level,
+      human_key: human_key
+    };
+    // Ces essais intermédiaires n'ont pas besoin d'enregistrer leur HTML dans le CSV.
+    const lean = { stimulus: false };
+
+    const trial_timeline = [];
+
+    // 1) Croix de fixation grise, 300 ms
+    trial_timeline.push({
+      type: jsPsychHtmlKeyboardResponse,
+      stimulus: '<div class="fix gray">+</div>',
+      choices: "NO_KEYS",
+      trial_duration: FIXATION_MS,
+      save_trial_parameters: lean,
+      data: Object.assign({ task: "fixation" }, common)
+    });
+
+    // 2) Son : la croix devient noire pendant toute la durée du son
+    trial_timeline.push({
+      type: jsPsychAudioKeyboardResponse,
+      stimulus: s.file,
+      prompt: '<div class="fix black">+</div>',
+      choices: "NO_KEYS",
+      trial_ends_after_audio: true,
+      data: Object.assign({ task: "sound" }, common)
+    });
+
+    // 3) Fenêtre de réponse : 1500 ms, touches F / J, étiquettes affichées à l'écran
+    trial_timeline.push({
+      type: jsPsychHtmlKeyboardResponse,
+      stimulus: responseHTML(session),
+      choices: ["f", "j"],
+      trial_duration: RESPONSE_WINDOW_MS,
+      response_ends_trial: !FIXED_RESPONSE_WINDOW,
+      save_trial_parameters: lean,
+      data: Object.assign({ task: "response" }, common),
+      on_finish: (data) => {
+        const key = data.response === null ? null : String(data.response).toLowerCase();
+        responded = key !== null;
+        data.timeout = responded ? 0 : 1;
+        data.response_key = key === null ? "" : key;
+        data.response_label = !responded ? "" : (key === human_key ? "Humaine" : "Synthétique");
+        // 1 = Humaine, 0 = Synthétique, "" = pas de réponse
+        data.human_response = !responded ? "" : (key === human_key ? 1 : 0);
+      }
+    });
+
+    // 4a) Pas de réponse : message pendant 1500 ms
+    trial_timeline.push({
+      timeline: [{
+        type: jsPsychHtmlKeyboardResponse,
+        stimulus: "<p>Veuillez essayer de répondre plus rapidement</p>",
+        choices: "NO_KEYS",
+        trial_duration: TIMEOUT_MSG_MS,
+        save_trial_parameters: lean,
+        data: Object.assign({ task: "timeout_message" }, common)
+      }],
+      conditional_function: () => !responded
+    });
+
+    // 4b) Réponse donnée : écran vide pendant 500 ms
+    trial_timeline.push({
+      timeline: [{
+        type: jsPsychHtmlKeyboardResponse,
+        stimulus: "",
+        choices: "NO_KEYS",
+        trial_duration: BLANK_AFTER_RESPONSE_MS,
+        save_trial_parameters: lean,
+        data: Object.assign({ task: "blank" }, common)
+      }],
+      conditional_function: () => responded
+    });
+
+    timeline.push({ timeline: trial_timeline });
+
+    // 5) Question de contrôle juste après cet essai (si prévue) ; l'essai suivant démarre ensuite normalement.
+    if (control_after.has(i)) {
+      timeline.push({
+        type: jsPsychSurveyText,
+        questions: [{
+          prompt: "Quel était le mot que vous venez d'entendre&nbsp;?",
+          name: "word",
+          required: true,
+          columns: 30,
+          rows: 1
+        }],
+        button_label: "Continuer",
+        data: Object.assign({ task: "attention", expected_word: s.word }, common),
+        on_finish: (data) => {
+          data.typed_word = data.response.word;
+          // 1 = correct, 0 = incorrect
+          data.attention_correct = normalize(data.typed_word) === normalize(s.word) ? 1 : 0;
+          data.response = "";   // évite une colonne "response" illisible dans le CSV
+        }
+      });
+    }
+  });
+}
+
+// =====================================================================
+// 8. ENREGISTREMENT DES DONNÉES
+//    Rien à faire ici : l'extension DataPipe (voir initJsPsych) envoie les données
+//    à la fin de l'expérience, avant le message de fin et la redirection vers Prolific.
+// =====================================================================
+
+// =====================================================================
+// 9. LANCEMENT
+// =====================================================================
+jsPsych.run(timeline);
