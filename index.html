@@ -177,7 +177,7 @@ function mappingText(session) {
   const hk = human_key_for_session(session);
   const f_label = hk === "f" ? "Humaine" : "Synthétique";
   const j_label = hk === "j" ? "Humaine" : "Synthétique";
-  return `F = &nbsp;${f_label}&nbsp; | &nbsp;J = &nbsp;${j_label}&nbsp;`;
+  return `<b>F = &nbsp;${f_label}&nbsp;</b> | <b>&nbsp;J = &nbsp;${j_label}&nbsp;</b>`;
 }
 
 // Écran de réponse : touche F à gauche, touche J à droite, avec l'étiquette correspondante.
@@ -251,7 +251,8 @@ const instructions_html = `
     <p>Fiez-vous à votre première impression et essayez de répondre rapidement.</p>
     <p>Utilisez les touches <b>F</b> et <b>J</b> de votre clavier pour répondre.</p>
     <p>La touche à appuyer pour chaque réponse sera indiquée au cours de l'expérience.</p>
-    <p>Essayez de rester concentré tout au long de l’expérience. On vous demandera peut-être quel mot vous avez entendu.</p>
+    <p>*Veuillez utiliser des écouteurs et vous installer dans un endroit calme.</p>
+    <p>*Essayez de rester concentré tout au long de l’expérience. On vous demandera peut-être quel mot vous avez entendu.</p>
     <p><b>Appuyez sur la touche F, puis sur la touche J pour continuer</b></p>
   </div>`;
 
@@ -276,7 +277,7 @@ timeline.push({
   stimulus: `
     <div class="text-page" style="text-align:center">
       <p>L'expérience va commencer.</p>
-      <p><b>${mappingText(0)}</b></p>
+      <p>${mappingText(0)}</p>
       <p>Appuyez sur F pour lancer l'expérience.</p>
     </div>`,
   choices: ["f"],
@@ -335,7 +336,7 @@ for (let session = 0; session < N_SESSIONS; session++) {
       stimulus: `
         <div class="text-page" style="text-align:center">
           <p>**Attention au changement**</p>
-          <p><b>${mappingText(session)}</b></p>
+          <p>${mappingText(session)}</p>
           <p>Appuyez sur F pour continuer l'expérience.</p>
         </div>`,
       choices: ["f"],
