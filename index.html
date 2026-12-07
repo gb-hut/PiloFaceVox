@@ -175,9 +175,9 @@ const human_key_for_session = (s) => (s % 2 === 0 ? start_human_key : other_key(
 // Texte "F = « humaine » - J = « synthétique »" pour une session donnée
 function mappingText(session) {
   const hk = human_key_for_session(session);
-  const f_label = hk === "f" ? "humaine" : "synthétique";
-  const j_label = hk === "j" ? "humaine" : "synthétique";
-  return `<strong>F<strong> pour &nbsp;${f_label}&nbsp; | &nbsp;<strong>J<strong> pour &nbsp;${j_label}&nbsp;`;
+  const f_label = hk === "f" ? "Humaine" : "Synthétique";
+  const j_label = hk === "j" ? "Humaine" : "Synthétique";
+  return `F = &nbsp;${f_label}&nbsp; | &nbsp;J = &nbsp;${j_label}&nbsp;`;
 }
 
 // Écran de réponse : touche F à gauche, touche J à droite, avec l'étiquette correspondante.
@@ -251,7 +251,7 @@ const instructions_html = `
     <p>Fiez-vous à votre première impression et essayez de répondre rapidement.</p>
     <p>Utilisez les touches <b>F</b> et <b>J</b> de votre clavier pour répondre.</p>
     <p>La touche à appuyer pour chaque réponse sera indiquée au cours de l'expérience.</p>
-    <p>**Essayez de rester concentré tout au long de l’expérience. On vous demandera peut-être quel mot vous avez entendu.**</p>
+    <p>Essayez de rester concentré tout au long de l’expérience. On vous demandera peut-être quel mot vous avez entendu.</p>
     <p><b>Appuyez sur la touche F, puis sur la touche J pour continuer</b></p>
   </div>`;
 
@@ -275,9 +275,9 @@ timeline.push({
   type: jsPsychHtmlKeyboardResponse,
   stimulus: `
     <div class="text-page" style="text-align:center">
-      <p><h1>L'expérience va maintenant commencer.</h1></p>
-      <p><h1>${mappingText(0)}</h1></p>
-      <p><h1>Appuyez sur F pour lancer l'expérience.</h1></p>
+      <p><h1>L'expérience va maintenant commencer.</p>
+      <p>${mappingText(0)}</p>
+      <p>Appuyez sur F pour lancer l'expérience.</h1></p>
     </div>`,
   choices: ["f"],
   data: { task: "start_screen" }
@@ -334,9 +334,9 @@ for (let session = 0; session < N_SESSIONS; session++) {
       type: jsPsychHtmlKeyboardResponse,
       stimulus: `
         <div class="text-page" style="text-align:center">
-          <p><h1>**Attention au changement**</h1></p>
-          <p><h1> ${mappingText(session)}</h1></p>
-          <p><h1>Appuyez sur F pour continuer l'expérience.</h1></p>
+          <p><h1>**Attention au changement**</p>
+          <p>${mappingText(session)}</p>
+          <p>Appuyez sur F pour continuer l'expérience.</h1></p>
         </div>`,
       choices: ["f"],
       data: { task: "key_switch_screen", session: session, phase: phase, human_key: human_key }
