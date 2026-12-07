@@ -275,9 +275,9 @@ timeline.push({
   type: jsPsychHtmlKeyboardResponse,
   stimulus: `
     <div class="text-page" style="text-align:center">
-      <p><h1>L'expérience va maintenant commencer.</p>
-      <p>${mappingText(0)}</p>
-      <p>Appuyez sur F pour lancer l'expérience.</h1></p>
+      <p>L'expérience va commencer.</p>
+      <p><b>${mappingText(0)}</b></p>
+      <p>Appuyez sur F pour lancer l'expérience.</p>
     </div>`,
   choices: ["f"],
   data: { task: "start_screen" }
@@ -334,9 +334,9 @@ for (let session = 0; session < N_SESSIONS; session++) {
       type: jsPsychHtmlKeyboardResponse,
       stimulus: `
         <div class="text-page" style="text-align:center">
-          <p><h1>**Attention au changement**</p>
-          <p>${mappingText(session)}</p>
-          <p>Appuyez sur F pour continuer l'expérience.</h1></p>
+          <p>**Attention au changement**</p>
+          <p><b>${mappingText(session)}</b></p>
+          <p>Appuyez sur F pour continuer l'expérience.</p>
         </div>`,
       choices: ["f"],
       data: { task: "key_switch_screen", session: session, phase: phase, human_key: human_key }
