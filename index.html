@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- VERSION 2026-12-09 v6: fenêtre de réponse dès le début du son (durée du son + 2500 ms), 1 seul changement de touches (avant la session 3), écrans « Partie x est terminée » -->
 <!-- VERSION 2026-12-04 v5: touches F/J, 4 mots x 9 niveaux (36 sons), calibration + 4 sessions (180 essais), VR12 (10-14) questions de contrôle -->
 <html lang="fr">
 <head>
@@ -13,6 +14,7 @@
   <script src="https://unpkg.com/@jspsych/plugin-preload@2"></script>
   <script src="https://unpkg.com/@jspsych/plugin-html-keyboard-response@2"></script>
   <script src="https://unpkg.com/@jspsych/plugin-audio-keyboard-response@2"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-call-function@2"></script>
   <script src="https://unpkg.com/@jspsych/plugin-survey-html-form@2"></script>
   <script src="https://unpkg.com/@jspsych/plugin-survey-text@2"></script>
   <script src="https://unpkg.com/@jspsych/extension-pipe@0.2.0"></script>
@@ -86,14 +88,22 @@ const N_EXPERIMENT_SESSIONS = 4;
 
 // Déroulement d'un essai (ms)
 const FIXATION_MS = 300;          // croix grise
-const RESPONSE_WINDOW_MS = 1500;  // fenêtre de réponse
+// Fenêtre de réponse : elle COMMENCE AU DÉBUT DU SON et dure (durée du son + RESPONSE_EXTRA_MS).
+// La durée de chaque son est mesurée automatiquement sur les fichiers (voir measureDurations).
+const RESPONSE_EXTRA_MS = 2500;
+const FALLBACK_SOUND_MS = 700;    // utilisé seulement si la durée d'un son n'a pas pu être mesurée
 const TIMEOUT_MSG_MS = 1500;      // message "Veuillez essayer de répondre plus rapidement"
 const BLANK_AFTER_RESPONSE_MS = 500;
+const PART_DONE_MS = 1500;        // écran « Partie x est terminée »
 
-// Si true, la fenêtre de réponse dure TOUJOURS 1500 ms, même si la réponse est donnée plus tôt
-// (intervalle entre essais fixe : 2832-2952 ms avec réponse). Si false (défaut), la fenêtre se
-// ferme à la réponse (intervalle variable, plus court).
+// Si true, la fenêtre de réponse dure TOUJOURS (durée du son + 2500 ms), même si la réponse est
+// donnée plus tôt. Si false (défaut), la fenêtre se ferme dès la réponse.
 const FIXED_RESPONSE_WINDOW = false;
+
+// Changement des touches F/J : une seule fois, juste avant cette session.
+// Sessions : 0 = calibration, 1 et 2 = expérience (1re moitié), 3 et 4 = expérience (2de moitié).
+// 3 = le changement a lieu après la 3e session (milieu de la phase d'expérience).
+const KEY_SWITCH_BEFORE_SESSION = 3;
 
 // Questions de contrôle : ratio variable borné (VR 12, bornes 10 à 14 essais), recalculé dans chaque session
 const VR_MIN = 10;
@@ -163,16 +173,17 @@ const normalize = (s) =>
     .trim();
 
 // ---------------------------------------------------------------------
-// Association touches-réponses : change à chaque session.
-// Session 0 = calibration. Ensuite on alterne : F/J, J/F, F/J, J/F, F/J...
+// Association touches-réponses : change UNE SEULE FOIS, juste avant la session KEY_SWITCH_BEFORE_SESSION.
+// Session 0 = calibration. Avec les réglages par défaut : sessions 0-2 = F humaine / J synthétique,
+// sessions 3-4 = F synthétique / J humaine.
 // ---------------------------------------------------------------------
 const start_human_key = START_WITH_F_AS_HUMAINE
   ? "f"
   : (jsPsych.randomization.sampleBernoulli(0.5) === 1 ? "f" : "j");
 const other_key = (k) => (k === "f" ? "j" : "f");
-const human_key_for_session = (s) => (s % 2 === 0 ? start_human_key : other_key(start_human_key));
+const human_key_for_session = (s) => (s < KEY_SWITCH_BEFORE_SESSION ? start_human_key : other_key(start_human_key));
 
-// Texte "F = « humaine » - J = « synthétique »" pour une session donnée
+// Texte des touches (ex. "F = Humaine | J = Synthétique") pour une session donnée
 function mappingText(session) {
   const hk = human_key_for_session(session);
   const f_label = hk === "f" ? "Humaine" : "Synthétique";
@@ -191,6 +202,26 @@ function responseHTML(session) {
     </div>`;
 }
 
+// ---------------------------------------------------------------------
+// Durée de chaque son (ms), mesurée sur les fichiers déjà chargés.
+// Sert à calculer la fenêtre de réponse : durée du son + RESPONSE_EXTRA_MS.
+// ---------------------------------------------------------------------
+const DURATIONS = {};
+async function measureDurations() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new Ctx();
+  await Promise.all(STIMULI.map(async (s) => {
+    try {
+      const resp = await fetch(s.file);
+      const buf = await ctx.decodeAudioData(await resp.arrayBuffer());
+      DURATIONS[s.file] = buf.duration * 1000;
+    } catch (e) {
+      console.error("Durée non mesurée :", s.file, e);
+    }
+  }));
+  ctx.close();
+}
+
 const timeline = [];
 
 // =====================================================================
@@ -203,6 +234,14 @@ timeline.push({
   show_progress_bar: true,
   max_load_time: 180000,   // ms
   error_message: "<p>L'expérience n'a pas pu être chargée. Vérifiez votre connexion et rechargez la page.</p>"
+});
+
+// Mesure de la durée des sons (invisible pour le participant)
+timeline.push({
+  type: jsPsychCallFunction,
+  async: true,
+  func: (done) => { measureDurations().then(() => done()).catch(() => done()); },
+  data: { task: "measure_durations" }
 });
 
 // =====================================================================
@@ -247,13 +286,13 @@ timeline.push({
 // =====================================================================
 const instructions_html = `
   <div class="text-page">
-    <p>Vous entendrez des mots prononcés par différentes voix. À chaque fois, <i>vous devrez déterminer si la voix semblait</i> <b>humaine</b> <i>ou</i> <b>synthétique</b>.</p>
-    <ul>
-      <li>Utilisez les touches <b>F</b> et <b>J</b> de votre clavier pour répondre.</li>
-      <li>Fiez-vous à votre première impression et essayez de répondre rapidement.</li>
-      <li>L'expérience devrait durer environ <b>10 minutes</b> et se composera de cinq parties (1-2 minutes chacune). Pour chaque partie, l'ordre des touches changera, et ce changement sera indiqué</li>
-    </ul>
-    <p style="text-align: center;"><i>*** Veuillez utiliser des écouteurs et vous installer dans un endroit calme ***</i></p>
+    <p>Vous entendrez des mots prononcés par différentes voix. À chaque fois, <i>vous devrez déterminer si la voix semblait plus</i> <b>humaine</b> <i>ou plus</i> <b>synthétique</b>.</p>
+    <p></p>
+    <p>Fiez-vous à votre première impression et essayez de répondre rapidement.</p>
+    <p>Utilisez les touches <b>F</b> et <b>J</b> de votre clavier pour répondre.</p>
+    <p>L'expérience devrait durer environ <b>10 minutes</b> et se composera de cinq parties (1-2 minutes chacune). Pour chaque partie, l'ordre des touches changera, et ce changement sera indiqué</p>
+    <p></p>
+    <p><i>***Veuillez utiliser des écouteurs et vous installer dans un endroit calme***.</i></p>
     <p>Essayez de rester concentré tout au long de l’expérience. On vous demandera peut-être quel mot vous avez entendu.</p>
     <p><b>Appuyez sur F, puis sur J, pour continuer...</b></p>
   </div>`;
@@ -317,6 +356,15 @@ function buildControlPositions(n_trials) {
   return positions;
 }
 
+// Écran « Partie x est terminée » (x = numéro de la partie : calibration = partie 1, ... jusqu'à 5)
+const partDoneTrial = (session) => ({
+  type: jsPsychHtmlKeyboardResponse,
+  stimulus: `<h1>Partie ${session + 1} est terminée</h1>`,
+  choices: "NO_KEYS",
+  trial_duration: PART_DONE_MS,
+  data: { task: "part_done", session: session, part: session + 1 }
+});
+
 let responded = false;   // la réponse de l'essai en cours a-t-elle été donnée ?
 let prev_last_file = null;
 let trial_counter = 0;   // numéro d'essai sur toute l'expérience (1 à 180)
@@ -330,19 +378,24 @@ for (let session = 0; session < N_SESSIONS; session++) {
   prev_last_file = seq[seq.length - 1].file;
   const control_after = buildControlPositions(seq.length);
 
-  // Après chaque session (calibration comprise) : message de changement de touches,
-  // affiché avant la session suivante (pas après la dernière).
+  // Fin de la session précédente : « Partie x est terminée » (1500 ms), puis écran de préparation.
+  // Message normal, sauf avant la session où les touches changent.
   if (session > 0) {
+    timeline.push(partDoneTrial(session - 1));
+    const switching = session === KEY_SWITCH_BEFORE_SESSION;
     timeline.push({
       type: jsPsychHtmlKeyboardResponse,
       stimulus: `
         <div class="text-page" style="text-align:center">
-          <p>**Attention au changement**</p>
+          <p>${switching ? "***ATTENTION AU CHANGEMENT DES TOUCHES***" : "Préparez-vous pour la prochaine partie."}</p>
           <p>${mappingText(session)}</p>
           <p>Appuyez sur F pour continuer l'expérience.</p>
         </div>`,
       choices: ["f"],
-      data: { task: "key_switch_screen", session: session, phase: phase, human_key: human_key }
+      data: {
+        task: switching ? "key_switch_screen" : "next_part_screen",
+        session: session, part: session + 1, phase: phase, human_key: human_key
+      }
     });
   }
 
@@ -351,6 +404,7 @@ for (let session = 0; session < N_SESSIONS; session++) {
     const common = {
       phase: phase,
       session: session,
+      part: session + 1,
       trial_in_session: i + 1,
       trial_n: trial_counter,
       stimulus_file: s.file,
@@ -373,26 +427,28 @@ for (let session = 0; session < N_SESSIONS; session++) {
       data: Object.assign({ task: "fixation" }, common)
     });
 
-    // 2) Son : la croix devient noire pendant toute la durée du son
+    // 2) Son + fenêtre de réponse. La fenêtre COMMENCE AU DÉBUT DU SON et dure (durée du son + 2500 ms).
+    //    Pendant le son : croix noire. À la fin du son : étiquettes des touches (F gauche, J droite).
+    //    Une réponse donnée pendant le son met fin à l'essai (et donc coupe le son).
+    const sound_ms = () => (DURATIONS[s.file] !== undefined ? DURATIONS[s.file] : FALLBACK_SOUND_MS);
     trial_timeline.push({
       type: jsPsychAudioKeyboardResponse,
       stimulus: s.file,
       prompt: '<div class="fix black">+</div>',
-      choices: "NO_KEYS",
-      trial_ends_after_audio: true,
-      data: Object.assign({ task: "sound" }, common)
-    });
-
-    // 3) Fenêtre de réponse : 1500 ms, touches F / J, étiquettes affichées à l'écran
-    trial_timeline.push({
-      type: jsPsychHtmlKeyboardResponse,
-      stimulus: responseHTML(session),
       choices: ["f", "j"],
-      trial_duration: RESPONSE_WINDOW_MS,
+      response_allowed_while_playing: true,
+      trial_ends_after_audio: false,
       response_ends_trial: !FIXED_RESPONSE_WINDOW,
-      save_trial_parameters: lean,
+      trial_duration: () => sound_ms() + RESPONSE_EXTRA_MS,
       data: Object.assign({ task: "response" }, common),
+      on_load: () => {
+        // À la fin du son, la croix est remplacée par les étiquettes des touches.
+        jsPsych.pluginAPI.setTimeout(() => {
+          jsPsych.getDisplayElement().innerHTML = responseHTML(session);
+        }, sound_ms());
+      },
       on_finish: (data) => {
+        // rt = temps de réaction mesuré depuis le début du son
         const key = data.response === null ? null : String(data.response).toLowerCase();
         responded = key !== null;
         data.timeout = responded ? 0 : 1;
@@ -400,6 +456,8 @@ for (let session = 0; session < N_SESSIONS; session++) {
         data.response_label = !responded ? "" : (key === human_key ? "Humaine" : "Synthétique");
         // 1 = Humaine, 0 = Synthétique, "" = pas de réponse
         data.human_response = !responded ? "" : (key === human_key ? 1 : 0);
+        data.sound_duration_ms = Math.round(sound_ms());
+        data.response_window_ms = Math.round(sound_ms() + RESPONSE_EXTRA_MS);
       }
     });
 
@@ -454,6 +512,9 @@ for (let session = 0; session < N_SESSIONS; session++) {
     }
   });
 }
+
+// Fin de la dernière partie
+timeline.push(partDoneTrial(N_SESSIONS - 1));
 
 // =====================================================================
 // 8. ENREGISTREMENT DES DONNÉES
